@@ -5,7 +5,7 @@
         Width="380" Height="420"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" ResizeMode="NoResize" Topmost="True"
-        FontFamily="Segoe UI" Foreground="#EEEEEE"
+        FontFamily="pack://application:,,,/Fonts/#Manrope" Foreground="#EEEEEE"
         Deactivated="Window_Deactivated"
         Loaded="Window_Loaded">
 

@@ -6,7 +6,7 @@
         AllowDrop="True" Drop="Window_Drop"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
-        FontFamily="Segoe UI" Foreground="#EEEEEE"
+        FontFamily="pack://application:,,,/Fonts/#Manrope" Foreground="#EEEEEE"
         Closed="Window_Closed"
         KeyDown="Window_KeyDown">
 
