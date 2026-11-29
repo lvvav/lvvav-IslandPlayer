@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -306,7 +307,8 @@ namespace IslandPlayer
         {
             _expandedState = on;
             var duration = TimeSpan.FromMilliseconds(_settings.AnimationMs);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            // BackEase даёт «пружинящее» раскрытие острова.
+            var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.25 };
 
             Island.BeginAnimation(WidthProperty,
                 new DoubleAnimation(on ? 400 : 200, duration) { EasingFunction = ease });
@@ -316,6 +318,8 @@ namespace IslandPlayer
                 new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(on ? 220 : 120)));
             Compact.BeginAnimation(OpacityProperty,
                 new DoubleAnimation(on ? 0 : 1, TimeSpan.FromMilliseconds(on ? 120 : 220)));
+
+            if (on) AnimateExpandedChildren();
         }
 
         private void PopIsland()
@@ -333,6 +337,87 @@ namespace IslandPlayer
             _settings.OffsetX = Left - (SystemParameters.PrimaryScreenWidth - Width) / 2;
             _settings.OffsetY = Top;
             AppSettings.Save(_settings);
+        }
+
+        // ----- Анимации -----
+
+        private Storyboard _pulse;
+        private bool _pulseBegun;
+
+        // Обложка «дышит», пока играет музыка.
+        private void StartPulse()
+        {
+            if (_pulse == null)
+            {
+                _pulse = new Storyboard();
+                foreach (string prop in new[] { "ScaleX", "ScaleY" })
+                {
+                    var anim = new DoubleAnimation(1, 1.07, TimeSpan.FromSeconds(1.4))
+                    {
+                        AutoReverse = true,
+                        RepeatBehavior = RepeatBehavior.Forever,
+                        EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+                    };
+                    Storyboard.SetTarget(anim, BigCover);
+                    Storyboard.SetTargetProperty(anim, new PropertyPath("RenderTransform." + prop));
+                    _pulse.Children.Add(anim);
+                }
+            }
+
+            if (_pulseBegun)
+            {
+                _pulse.Resume(BigCover);
+            }
+            else
+            {
+                _pulse.Begin(BigCover, true);
+                _pulseBegun = true;
+            }
+        }
+
+        // Элемент выезжает справа и проявляется.
+        private static void AnimateIn(FrameworkElement el)
+        {
+            var tt = new TranslateTransform(22, 0);
+            el.RenderTransform = tt;
+            tt.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(0, TimeSpan.FromMilliseconds(420))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+            el.BeginAnimation(UIElement.OpacityProperty,
+                new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(380)));
+        }
+
+        // Тень острова плавно перекрашивается в акцент обложки.
+        private void GlowTo(Color color)
+        {
+            IslandShadow.BeginAnimation(DropShadowEffect.ColorProperty,
+                new ColorAnimation(color, TimeSpan.FromMilliseconds(700))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+        }
+
+        // Содержимое раскрытого острова появляется по очереди, сверху вниз.
+        private void AnimateExpandedChildren()
+        {
+            int i = 0;
+            foreach (UIElement child in Expanded.Children)
+            {
+                var tt = new TranslateTransform(0, 14);
+                child.RenderTransform = tt;
+                var delay = TimeSpan.FromMilliseconds(45 * i++);
+
+                tt.BeginAnimation(TranslateTransform.YProperty,
+                    new DoubleAnimation(0, TimeSpan.FromMilliseconds(380))
+                    {
+                        BeginTime = delay,
+                        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                    });
+                child.BeginAnimation(UIElement.OpacityProperty,
+                    new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320)) { BeginTime = delay });
+            }
         }
 
         // ----- Горячие клавиши в окне -----
@@ -552,7 +637,14 @@ namespace IslandPlayer
             CompactCover.Source = cover;
             BigCover.Source = cover;
 
-            Resources["Accent"] = new SolidColorBrush(AccentFor(cover));
+            var accent = AccentFor(cover);
+            Resources["Accent"] = new SolidColorBrush(accent);
+
+            // Новый трек: текст въезжает, тень острова перекрашивается под обложку.
+            AnimateIn(TitleText);
+            AnimateIn(BigTitle);
+            AnimateIn(ArtistText);
+            GlowTo(accent);
         }
 
         private void UpdateCounter()
@@ -598,6 +690,7 @@ namespace IslandPlayer
             if (_out == null) return;
             _out.Play();
             PlayPauseBtn.Content = "❚❚";
+            StartPulse();
             _progressTimer.Start();
             _visTimer.Start();
         }
@@ -606,6 +699,7 @@ namespace IslandPlayer
         {
             if (_out == null) return;
             _out.Pause();
+            if (_pulseBegun) _pulse.Pause(BigCover);
             PlayPauseBtn.Content = "▶";
             _progressTimer.Stop();
         }
@@ -626,6 +720,11 @@ namespace IslandPlayer
         {
             if (_out == null) return;
             _out.Stop();
+            if (_pulseBegun)
+            {
+                _pulse.Stop(BigCover);
+                _pulseBegun = false;
+            }
             if (_reader != null) _reader.Position = 0;
             Progress.Value = 0;
             PlayPauseBtn.Content = "▶";

@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Island Player"
         Width="640" Height="360"
-        AllowDrop="True" Drop="Window_Drop"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
         FontFamily="pack://application:,,,/Fonts/#Manrope" Foreground="#EEEEEE"
+        AllowDrop="True" Drop="Window_Drop"
         Closed="Window_Closed"
         KeyDown="Window_KeyDown">
 
@@ -14,26 +14,69 @@
         <!-- Акцентный цвет: меняется в коде по доминирующему цвету обложки -->
         <SolidColorBrush x:Key="Accent" Color="#FF7AB8FF"/>
 
+        <!-- Кнопки: при наведении растут, при нажатии «пружинят» -->
         <Style x:Key="Btn" TargetType="Button">
+            <Setter Property="Background" Value="#1AFFFFFF"/>
             <Setter Property="Foreground" Value="#EEEEEE"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="16,6"/>
             <Setter Property="Margin" Value="4,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="bd" CornerRadius="12"
                                 Background="{TemplateBinding Background}"
-                                Padding="{TemplateBinding Padding}">
+                                Padding="{TemplateBinding Padding}"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="sc" ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#26FFFFFF"/>
+                                <Setter TargetName="bd" Property="Background" Value="#33FFFFFF"/>
                             </Trigger>
+                            <EventTrigger RoutedEvent="Mouse.MouseEnter">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="sc" Storyboard.TargetProperty="ScaleX"
+                                                         To="1.1" Duration="0:0:0.16">
+                                            <DoubleAnimation.EasingFunction>
+                                                <BackEase EasingMode="EaseOut" Amplitude="0.4"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="sc" Storyboard.TargetProperty="ScaleY"
+                                                         To="1.1" Duration="0:0:0.16">
+                                            <DoubleAnimation.EasingFunction>
+                                                <BackEase EasingMode="EaseOut" Amplitude="0.4"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                            <EventTrigger RoutedEvent="Mouse.MouseLeave">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="sc" Storyboard.TargetProperty="ScaleX"
+                                                         To="1" Duration="0:0:0.2"/>
+                                        <DoubleAnimation Storyboard.TargetName="sc" Storyboard.TargetProperty="ScaleY"
+                                                         To="1" Duration="0:0:0.2"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                            <EventTrigger RoutedEvent="Button.Click">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="sc" Storyboard.TargetProperty="ScaleX"
+                                                         To="0.86" Duration="0:0:0.08" AutoReverse="True"/>
+                                        <DoubleAnimation Storyboard.TargetName="sc" Storyboard.TargetProperty="ScaleY"
+                                                         To="0.86" Duration="0:0:0.08" AutoReverse="True"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="#14FFFFFF"/>
                             </Trigger>
@@ -60,7 +103,8 @@
                 MouseLeftButtonUp="Island_MouseLeftButtonUp">
 
             <Border.Effect>
-                <DropShadowEffect BlurRadius="30" ShadowDepth="0" Opacity="0.75" Color="Black"/>
+                <!-- Цвет тени плавно меняется под обложку -->
+                <DropShadowEffect x:Name="IslandShadow" BlurRadius="30" ShadowDepth="0" Opacity="0.75" Color="Black"/>
             </Border.Effect>
 
             <Grid>
@@ -110,7 +154,12 @@
                                     <GradientStop Color="#FFB57AFF" Offset="1"/>
                                 </LinearGradientBrush>
                             </Border.Background>
-                            <Image x:Name="BigCover" Stretch="UniformToFill"/>
+                            <Image x:Name="BigCover" Stretch="UniformToFill"
+                                   RenderTransformOrigin="0.5,0.5">
+                                <Image.RenderTransform>
+                                    <ScaleTransform/>
+                                </Image.RenderTransform>
+                            </Image>
                         </Border>
 
                         <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
