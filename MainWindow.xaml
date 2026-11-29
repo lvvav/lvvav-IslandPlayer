@@ -137,6 +137,7 @@
                         <Button Content="⏭" Style="{StaticResource Btn}" Click="Next_Click" ToolTip="Вперёд"/>
                         <Button x:Name="RepeatBtn" Content="↻" Style="{StaticResource Btn}" Click="Repeat_Click" ToolTip="Повтор" Opacity="0.5"/>
                         <Button Content="■" Style="{StaticResource Btn}" Click="Stop_Click" ToolTip="Стоп"/>
+                        <Button Content="☰" Style="{StaticResource Btn}" Click="Queue_Click" ToolTip="Очередь"/>
                     </StackPanel>
 
                     <Grid Margin="0,8,0,0">

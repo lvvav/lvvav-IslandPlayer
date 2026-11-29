@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -69,6 +70,7 @@ namespace IslandPlayer
 
             Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
             Top = 0;
+            LoadState();
 
             for (int i = 0; i < VisBars; i++)
             {
@@ -108,6 +110,74 @@ namespace IslandPlayer
             };
             r.SetResourceReference(Shape.FillProperty, "Accent");
             return r;
+        }
+
+        // ----- Очередь в отдельном окне и сохранение состояния -----
+
+        private void Queue_Click(object sender, RoutedEventArgs e)
+        {
+            var win = new QueueWindow(_playlist, _index, PlayIndex) { Owner = this };
+            win.Show();
+        }
+
+        private static string StatePath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "IslandPlayer", "state.json");
+
+        private void LoadState()
+        {
+            try
+            {
+                if (!File.Exists(StatePath)) return;
+                var state = JsonSerializer.Deserialize<PlayerState>(File.ReadAllText(StatePath));
+                if (state == null) return;
+
+                // Удалённые с диска файлы просто пропускаем.
+                foreach (var f in state.Playlist)
+                    if (File.Exists(f) && IsAudio(f)) _playlist.Add(f);
+
+                _index = _playlist.Count == 0 ? -1 : Math.Clamp(state.Index, 0, _playlist.Count - 1);
+                _shuffle = state.Shuffle;
+                _repeat = (RepeatMode)Math.Clamp(state.Repeat, 0, 2);
+                VolumeSlider.Value = Math.Clamp(state.Volume, 0, 1);
+
+                ShuffleBtn.Opacity = _shuffle ? 1 : 0.5;
+                RepeatBtn.Content = _repeat == RepeatMode.One ? "↻1" : "↻";
+                RepeatBtn.Opacity = _repeat == RepeatMode.Off ? 0.5 : 1;
+
+                // Трек не запускаем сами: он начнётся по кнопке Play.
+                if (_index >= 0)
+                {
+                    TitleText.Text = Path.GetFileNameWithoutExtension(_playlist[_index]);
+                    BigTitle.Text = TitleText.Text;
+                    UpdateCounter();
+                }
+            }
+            catch
+            {
+                // Повреждённый файл состояния пропускаем: начинаем с пустой очереди.
+            }
+        }
+
+        private void SaveState()
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(StatePath));
+                var state = new PlayerState
+                {
+                    Playlist = _playlist,
+                    Index = _index,
+                    Volume = VolumeSlider.Value,
+                    Shuffle = _shuffle,
+                    Repeat = (int)_repeat
+                };
+                File.WriteAllText(StatePath, JsonSerializer.Serialize(state));
+            }
+            catch
+            {
+                // Не удалось сохранить: это не повод падать при закрытии.
+            }
         }
 
         // ----- Медиаклавиши -----
@@ -215,6 +285,7 @@ namespace IslandPlayer
             // Если ничего не загружено, сразу играем первый добавленный трек.
             if (_out == null) PlayIndex(start);
             else UpdateCounter();
+            SaveState();
         }
 
         private static bool IsAudio(string path)
@@ -506,6 +577,7 @@ namespace IslandPlayer
 
         private void Window_Closed(object sender, EventArgs e)
         {
+            SaveState();
             UnregisterMediaKeys();
             DisposePlayback();
             _popTimer.Stop();
