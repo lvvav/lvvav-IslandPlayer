@@ -29,7 +29,17 @@ jobs:
           name: IslandPlayer
           path: publish/IslandPlayer.exe
 
-      - name: Create release (on tag)
+      - name: Update 'latest' release (on main)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Последняя сборка
+          files: publish/IslandPlayer.exe
+          make_latest: true
+          fail_on_unmatched_files: true
+
+      - name: Create versioned release (on tag)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
