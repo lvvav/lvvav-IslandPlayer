@@ -326,7 +326,59 @@ namespace IslandPlayer
             _popTimer.Start();
         }
 
-        private void Drag_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => DragMove();
+        // Перетаскивание острова за название. После отпускания запоминаем новое место.
+        private void Drag_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            DragMove();
+            _settings.OffsetX = Left - (SystemParameters.PrimaryScreenWidth - Width) / 2;
+            _settings.OffsetY = Top;
+            AppSettings.Save(_settings);
+        }
+
+        // ----- Горячие клавиши в окне -----
+
+        private void Window_KeyDown(object sender, KeyEventArgs e)
+        {
+            switch (e.Key)
+            {
+                case Key.Space:
+                    // Если фокус на кнопке, Space уже нажимает её, второй раз не переключаем.
+                    if (!(e.OriginalSource is Button)) PlayPause_Click(null, null);
+                    break;
+                case Key.Right:
+                    SeekBy(5);
+                    break;
+                case Key.Left:
+                    SeekBy(-5);
+                    break;
+                case Key.Up:
+                    VolumeSlider.Value = Math.Min(1, VolumeSlider.Value + 0.05);
+                    break;
+                case Key.Down:
+                    VolumeSlider.Value = Math.Max(0, VolumeSlider.Value - 0.05);
+                    break;
+                case Key.N:
+                    Next();
+                    break;
+                case Key.P:
+                    Prev();
+                    break;
+                default:
+                    return;
+            }
+            e.Handled = true;
+        }
+
+        // Перемотка на заданное число секунд (отрицательное — назад).
+        private void SeekBy(double seconds)
+        {
+            if (_reader == null || _reader.Length == 0) return;
+            long delta = (long)(seconds * _reader.WaveFormat.AverageBytesPerSecond);
+            long pos = Math.Max(0, Math.Min(_reader.Length, _reader.Position + delta));
+            int align = _reader.WaveFormat.BlockAlign;
+            _reader.Position = pos - pos % align;
+            UpdateProgress();
+        }
 
         // ----- Очередь: добавление файлов -----
 

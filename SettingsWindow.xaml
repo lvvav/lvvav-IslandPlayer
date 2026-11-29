@@ -134,6 +134,11 @@
 
                         <CheckBox x:Name="ShowVisBox" Content="Показывать визуализатор" Margin="0,10,0,0" Click="Commit_Click"/>
                         <CheckBox x:Name="ShowCoverBox" Content="Показывать обложку" Margin="0,8,0,0" Click="Commit_Click"/>
+
+                        <Button Content="Сбросить положение острова" Style="{StaticResource Pill}"
+                                HorizontalAlignment="Left" Margin="0,14,0,0" Click="ResetPos_Click"/>
+                        <TextBlock Foreground="#88FFFFFF" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Text="Перетаскивайте остров за название трека, положение запомнится."/>
                     </StackPanel>
 
                     <!-- Тема -->
@@ -178,6 +183,14 @@
                             <Slider x:Name="RadiusSlider" Width="200" Minimum="0" Maximum="40" VerticalAlignment="Center" ValueChanged="Commit_Value"/>
                             <TextBlock x:Name="RadiusText" Style="{StaticResource Val}"/>
                         </StackPanel>
+
+                        <TextBlock Style="{StaticResource Lbl}" Text="Файл темы" Margin="0,16,0,4" Width="Auto"/>
+                        <StackPanel Style="{StaticResource Row}" Margin="0,0,0,0">
+                            <Button Content="Экспорт темы…" Style="{StaticResource Pill}" Click="Export_Click"/>
+                            <Button Content="Импорт темы…" Style="{StaticResource Pill}" Click="Import_Click"/>
+                        </StackPanel>
+                        <TextBlock Foreground="#88FFFFFF" TextWrapping="Wrap"
+                                   Text="Тема сохраняется в файл .iptheme.json. Её можно передать другу."/>
                     </StackPanel>
 
                     <!-- Воспроизведение -->

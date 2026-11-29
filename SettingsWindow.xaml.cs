@@ -200,6 +200,57 @@ namespace IslandPlayer
             Process.Start("explorer.exe", AppSettings.FolderPath);
         }
 
+        private void ResetPos_Click(object sender, RoutedEventArgs e)
+        {
+            _s.OffsetX = 0;
+            _s.OffsetY = 0;
+            LoadControlsFromSettings();
+            _main?.ApplySettings();
+        }
+
+        private void Export_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Тема Island Player|*.iptheme.json|Все файлы|*.*",
+                FileName = "my-theme.iptheme.json"
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            File.WriteAllText(dlg.FileName, System.Text.Json.JsonSerializer.Serialize(
+                ThemeData.From(_s),
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }
+
+        private void Import_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "Тема Island Player|*.iptheme.json|Все файлы|*.*"
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            ThemeData theme = null;
+            try
+            {
+                theme = System.Text.Json.JsonSerializer.Deserialize<ThemeData>(File.ReadAllText(dlg.FileName));
+            }
+            catch
+            {
+                // Файл не читается как JSON: обработаем ниже.
+            }
+
+            if (theme == null || !theme.ApplyTo(_s))
+            {
+                MessageBox.Show("Не удалось открыть тему. Файл повреждён или это не тема Island Player.",
+                    "Island Player");
+                return;
+            }
+
+            LoadControlsFromSettings();
+            _main?.ApplySettings();
+        }
+
         private void Done_Click(object sender, RoutedEventArgs e) => Close();
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
