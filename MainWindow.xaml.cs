@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
@@ -16,45 +19,66 @@ namespace IslandPlayer
 {
     public partial class MainWindow : Window
     {
+        private enum RepeatMode { Off, All, One }
+
         private const int VisBars = 16;
         private const int MiniBars = 3;
         private const double BarMaxHeight = 24;
+
+        // Горячие клавиши для медиаклавиш клавиатуры.
+        private const int WM_HOTKEY = 0x0312;
+        private const int HotkeyPlayPause = 1, HotkeyNext = 2, HotkeyPrev = 3, HotkeyStop = 4;
+        private const uint VK_MEDIA_PLAY_PAUSE = 0xB3, VK_MEDIA_NEXT = 0xB0, VK_MEDIA_PREV = 0xB1, VK_MEDIA_STOP = 0xB2;
+
+        [DllImport("user32.dll")]
+        private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+        [DllImport("user32.dll")]
+        private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
         private WaveOutEvent _out;
         private WaveStream _reader;
         private SampleChannel _sampleChannel;
 
+        // Очередь и режимы
+        private readonly List<string> _playlist = new List<string>();
+        private int _index = -1;
+        private bool _shuffle;
+        private RepeatMode _repeat = RepeatMode.Off;
+        private readonly Random _rng = new Random();
+        private float _volume = 0.8f;
+        private string _artist = "";
+
         // Пиковый уровень из аудиопотока (пишется из аудио-потока, читается в UI).
         private volatile float _level;
-        private double _smooth;   // сглаженная громкость для анимации
+        private double _smooth;
         private int _tick;
 
         private readonly Rectangle[] _visBars = new Rectangle[VisBars];
         private readonly Rectangle[] _miniBars = new Rectangle[MiniBars];
 
-        private readonly DispatcherTimer _progressTimer;  // раз в 250 мс, только при воспроизведении
-        private readonly DispatcherTimer _visTimer;       // 50 мс, пока есть что анимировать
-        private readonly DispatcherTimer _popTimer;       // на время показа нового трека
+        private readonly DispatcherTimer _progressTimer;
+        private readonly DispatcherTimer _visTimer;
+        private readonly DispatcherTimer _popTimer;
 
         public MainWindow()
         {
             InitializeComponent();
             MediaFoundationApi.Startup();
+            SourceInitialized += (s, e) => RegisterMediaKeys();
 
             Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
             Top = 0;
 
             for (int i = 0; i < VisBars; i++)
             {
-                var bar = CreateBar(4, 2);
-                _visBars[i] = bar;
-                Visualizer.Children.Add(bar);
+                _visBars[i] = CreateBar(4, 2);
+                Visualizer.Children.Add(_visBars[i]);
             }
             for (int i = 0; i < MiniBars; i++)
             {
-                var bar = CreateBar(3, 1.5);
-                _miniBars[i] = bar;
-                CompactBars.Children.Add(bar);
+                _miniBars[i] = CreateBar(3, 1.5);
+                CompactBars.Children.Add(_miniBars[i]);
             }
 
             _progressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -86,13 +110,58 @@ namespace IslandPlayer
             return r;
         }
 
-        // ----- «Остров»: раскрытие и «всплытие» при смене трека -----
+        // ----- Медиаклавиши -----
+
+        private void RegisterMediaKeys()
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            HwndSource.FromHwnd(hwnd).AddHook(WndProc);
+            // Если клавишу уже занял другой плеер, регистрация просто не сработает.
+            RegisterHotKey(hwnd, HotkeyPlayPause, 0, VK_MEDIA_PLAY_PAUSE);
+            RegisterHotKey(hwnd, HotkeyNext, 0, VK_MEDIA_NEXT);
+            RegisterHotKey(hwnd, HotkeyPrev, 0, VK_MEDIA_PREV);
+            RegisterHotKey(hwnd, HotkeyStop, 0, VK_MEDIA_STOP);
+        }
+
+        private void UnregisterMediaKeys()
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            UnregisterHotKey(hwnd, HotkeyPlayPause);
+            UnregisterHotKey(hwnd, HotkeyNext);
+            UnregisterHotKey(hwnd, HotkeyPrev);
+            UnregisterHotKey(hwnd, HotkeyStop);
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WM_HOTKEY)
+            {
+                switch (wParam.ToInt32())
+                {
+                    case HotkeyPlayPause: PlayPause_Click(null, null); break;
+                    case HotkeyNext: Next(); break;
+                    case HotkeyPrev: Prev(); break;
+                    case HotkeyStop: Stop_Click(null, null); break;
+                }
+                handled = true;
+            }
+            return IntPtr.Zero;
+        }
+
+        // ----- «Остров» -----
 
         private void Island_MouseEnter(object sender, MouseEventArgs e) => Expand(true);
 
         private void Island_MouseLeave(object sender, MouseEventArgs e)
         {
             if (!_popTimer.IsEnabled) Expand(false);
+        }
+
+        // Колёсико над островом меняет громкость.
+        private void Island_MouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            VolumeSlider.Value = Math.Max(0, Math.Min(1, VolumeSlider.Value + (e.Delta > 0 ? 0.05 : -0.05)));
+            e.Handled = true;
         }
 
         private void Expand(bool on)
@@ -103,14 +172,13 @@ namespace IslandPlayer
             Island.BeginAnimation(WidthProperty,
                 new DoubleAnimation(on ? 400 : 200, duration) { EasingFunction = ease });
             Island.BeginAnimation(HeightProperty,
-                new DoubleAnimation(on ? 170 : 40, duration) { EasingFunction = ease });
+                new DoubleAnimation(on ? 200 : 40, duration) { EasingFunction = ease });
             Expanded.BeginAnimation(OpacityProperty,
                 new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(on ? 220 : 120)));
             Compact.BeginAnimation(OpacityProperty,
                 new DoubleAnimation(on ? 0 : 1, TimeSpan.FromMilliseconds(on ? 120 : 220)));
         }
 
-        // Остров на пару секунд разворачивается, показывая новый трек.
         private void PopIsland()
         {
             Expand(true);
@@ -120,17 +188,120 @@ namespace IslandPlayer
 
         private void Drag_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => DragMove();
 
-        // ----- Открытие и метаданные -----
+        // ----- Очередь: добавление файлов -----
+
+        private const string AudioFilter = "Аудио|*.mp3;*.wav;*.m4a;*.aac;*.wma|Все файлы|*.*";
 
         private void Open_Click(object sender, RoutedEventArgs e)
         {
-            var dlg = new OpenFileDialog
-            {
-                Filter = "Аудио|*.mp3;*.wav;*.m4a;*.aac;*.wma|Все файлы|*.*"
-            };
+            var dlg = new OpenFileDialog { Multiselect = true, Filter = AudioFilter };
             if (dlg.ShowDialog() == true)
-                Load(dlg.FileName);
+                AddFiles(dlg.FileNames);
         }
+
+        private void Window_Drop(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+                AddFiles((string[])e.Data.GetData(DataFormats.FileDrop));
+        }
+
+        private void AddFiles(IEnumerable<string> files)
+        {
+            int start = _playlist.Count;
+            foreach (var f in files)
+                if (IsAudio(f)) _playlist.Add(f);
+
+            if (_playlist.Count == start) return;
+            // Если ничего не загружено, сразу играем первый добавленный трек.
+            if (_out == null) PlayIndex(start);
+            else UpdateCounter();
+        }
+
+        private static bool IsAudio(string path)
+        {
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            return ext == ".mp3" || ext == ".wav" || ext == ".m4a" || ext == ".aac" || ext == ".wma";
+        }
+
+        // ----- Навигация по очереди -----
+
+        private void PlayIndex(int i)
+        {
+            _index = i;
+            Load(_playlist[i]);
+            UpdateCounter();
+        }
+
+        private void Next()
+        {
+            if (_playlist.Count == 0) return;
+
+            int next;
+            if (_repeat == RepeatMode.One)
+            {
+                next = _index;
+            }
+            else if (_shuffle && _playlist.Count > 1)
+            {
+                do next = _rng.Next(_playlist.Count); while (next == _index);
+            }
+            else
+            {
+                next = _index + 1;
+            }
+
+            if (next >= _playlist.Count)
+            {
+                if (_repeat != RepeatMode.All)
+                {
+                    Stop_Click(null, null);
+                    return;
+                }
+                next = 0;
+            }
+            PlayIndex(next);
+        }
+
+        private void Prev()
+        {
+            if (_playlist.Count == 0) return;
+
+            // Если трек уже играет дольше 3 секунд, «назад» просто перематывает в начало.
+            if (_reader != null && _reader.CurrentTime.TotalSeconds > 3)
+            {
+                _reader.Position = 0;
+                return;
+            }
+
+            int prev = _index - 1;
+            if (prev < 0)
+                prev = _repeat == RepeatMode.All ? _playlist.Count - 1 : 0;
+            PlayIndex(prev);
+        }
+
+        private void Next_Click(object sender, RoutedEventArgs e) => Next();
+        private void Prev_Click(object sender, RoutedEventArgs e) => Prev();
+
+        private void Shuffle_Click(object sender, RoutedEventArgs e)
+        {
+            _shuffle = !_shuffle;
+            ShuffleBtn.Opacity = _shuffle ? 1 : 0.5;
+        }
+
+        private void Repeat_Click(object sender, RoutedEventArgs e)
+        {
+            _repeat = (RepeatMode)(((int)_repeat + 1) % 3);
+            RepeatBtn.Content = _repeat == RepeatMode.One ? "↻1" : "↻";
+            RepeatBtn.Opacity = _repeat == RepeatMode.Off ? 0.5 : 1;
+        }
+
+        private void Volume_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            _volume = (float)e.NewValue;
+            if (_sampleChannel != null) _sampleChannel.Volume = _volume;
+        }
+
+        // ----- Загрузка трека -----
 
         private void Load(string path)
         {
@@ -142,8 +313,7 @@ namespace IslandPlayer
                 ? (WaveStream)new Mp3FileReader(path)
                 : new MediaFoundationReader(path);
 
-            // Звук идёт через SampleChannel, чтобы измерять уровень для визуализатора.
-            _sampleChannel = new SampleChannel(_reader);
+            _sampleChannel = new SampleChannel(_reader) { Volume = _volume };
             _sampleChannel.PreVolumeMeter += (s, e) =>
             {
                 float max = 0;
@@ -183,9 +353,9 @@ namespace IslandPlayer
                 // Нет тегов или формат не поддерживается: используем имя файла.
             }
 
+            _artist = artist;
             TitleText.Text = title;
             BigTitle.Text = title;
-            ArtistText.Text = artist;
             CompactCover.Source = cover;
             BigCover.Source = cover;
 
@@ -193,7 +363,13 @@ namespace IslandPlayer
             Resources["Accent"] = new SolidColorBrush(accent);
         }
 
-        // Уменьшаем обложку до 160 px и декодируем сразу, чтобы не держать большие картинки в памяти.
+        private void UpdateCounter()
+        {
+            if (_index < 0) return;
+            string prefix = string.IsNullOrEmpty(_artist) ? "" : _artist + "  ·  ";
+            ArtistText.Text = prefix + (_index + 1) + "/" + _playlist.Count;
+        }
+
         private static BitmapSource LoadCover(byte[] data)
         {
             using (var ms = new MemoryStream(data))
@@ -209,7 +385,6 @@ namespace IslandPlayer
             }
         }
 
-        // Средний цвет обложки, осветлённый для читаемости на тёмном фоне.
         private static Color DominantColor(BitmapSource src)
         {
             var one = new TransformedBitmap(src, new ScaleTransform(1.0 / src.PixelWidth, 1.0 / src.PixelHeight));
@@ -218,7 +393,6 @@ namespace IslandPlayer
             bgra.CopyPixels(px, 4, 0);
 
             Color c = Color.FromRgb(px[2], px[1], px[0]);
-            // Смешиваем с белым, чтобы акцент был ярче на чёрном фоне.
             return Color.FromRgb(
                 (byte)(c.R + (255 - c.R) * 0.35),
                 (byte)(c.G + (255 - c.G) * 0.35),
@@ -246,7 +420,12 @@ namespace IslandPlayer
 
         private void PlayPause_Click(object sender, RoutedEventArgs e)
         {
-            if (_out == null) return;
+            // Если трека ещё нет, но очередь не пуста, начинаем с первого.
+            if (_out == null)
+            {
+                if (_playlist.Count > 0) PlayIndex(Math.Max(0, _index));
+                return;
+            }
             if (_out.PlaybackState == PlaybackState.Playing) Pause();
             else Play();
         }
@@ -261,13 +440,13 @@ namespace IslandPlayer
             _progressTimer.Stop();
         }
 
+        // Трек доиграл: переходим дальше по очереди.
         private void OnPlaybackStopped()
         {
             if (_reader != null && _reader.Position >= _reader.Length)
-                Stop_Click(null, null);
+                Next();
         }
 
-        // Перемотка кликом по полосе прогресса.
         private void Progress_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             if (_reader == null || _reader.Length == 0) return;
@@ -286,13 +465,11 @@ namespace IslandPlayer
             Progress.Value = _reader.Position * 100.0 / _reader.Length;
         }
 
-        // Визуализатор: столбики следуют за громкостью, без лишних перерисовок в простое.
         private void UpdateVisualizer()
         {
             bool playing = _out != null && _out.PlaybackState == PlaybackState.Playing;
             double target = playing ? Math.Min(1.0, _level * 1.6) : 0;
 
-            // Быстрый подъём, медленный спад.
             _smooth += (target - _smooth) * (target > _smooth ? 0.6 : 0.12);
             _tick++;
 
@@ -329,6 +506,7 @@ namespace IslandPlayer
 
         private void Window_Closed(object sender, EventArgs e)
         {
+            UnregisterMediaKeys();
             DisposePlayback();
             _popTimer.Stop();
             MediaFoundationApi.Shutdown();

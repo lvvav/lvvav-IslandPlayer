@@ -2,7 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Island Player"
-        Width="440" Height="190"
+        Width="440" Height="220"
+        AllowDrop="True" Drop="Window_Drop"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
         FontFamily="Segoe UI" Foreground="#EEEEEE"
@@ -53,7 +54,8 @@
                 BorderBrush="#1FFFFFFF" BorderThickness="1"
                 ClipToBounds="True"
                 MouseEnter="Island_MouseEnter"
-                MouseLeave="Island_MouseLeave">
+                MouseLeave="Island_MouseLeave"
+                MouseWheel="Island_MouseWheel">
 
             <Border.Effect>
                 <DropShadowEffect BlurRadius="30" ShadowDepth="0" Opacity="0.75" Color="Black"/>
@@ -129,10 +131,26 @@
                                  MouseLeftButtonDown="Progress_MouseLeftButtonDown"/>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
-                        <Button Content="Открыть" Style="{StaticResource Btn}" Click="Open_Click"/>
+                        <Button x:Name="ShuffleBtn" Content="⇄" Style="{StaticResource Btn}" Click="Shuffle_Click" ToolTip="Перемешать" Opacity="0.5"/>
+                        <Button Content="⏮" Style="{StaticResource Btn}" Click="Prev_Click" ToolTip="Назад"/>
                         <Button x:Name="PlayPauseBtn" Content="▶" Style="{StaticResource Btn}" Click="PlayPause_Click"/>
-                        <Button Content="■" Style="{StaticResource Btn}" Click="Stop_Click"/>
+                        <Button Content="⏭" Style="{StaticResource Btn}" Click="Next_Click" ToolTip="Вперёд"/>
+                        <Button x:Name="RepeatBtn" Content="↻" Style="{StaticResource Btn}" Click="Repeat_Click" ToolTip="Повтор" Opacity="0.5"/>
+                        <Button Content="■" Style="{StaticResource Btn}" Click="Stop_Click" ToolTip="Стоп"/>
                     </StackPanel>
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Content="+ Добавить" Style="{StaticResource Btn}" Margin="0" Click="Open_Click"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock Text="🔈" Foreground="#88FFFFFF" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <Slider x:Name="VolumeSlider" Width="130" Minimum="0" Maximum="1" Value="0.8"
+                                    ValueChanged="Volume_ValueChanged"/>
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
             </Grid>
         </Border>
