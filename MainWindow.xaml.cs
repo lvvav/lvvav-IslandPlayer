@@ -16,6 +16,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using NAudio.MediaFoundation;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 
 namespace IslandPlayer
 {
