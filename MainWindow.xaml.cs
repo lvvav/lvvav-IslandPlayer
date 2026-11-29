@@ -50,6 +50,9 @@ namespace IslandPlayer
         private float _volume = 0.8f;
         private string _artist = "";
 
+        private AppSettings _settings = AppSettings.Load();
+        private bool _expandedState;
+
         // Пиковый уровень из аудиопотока (пишется из аудио-потока, читается в UI).
         private volatile float _level;
         private double _smooth;
@@ -69,7 +72,7 @@ namespace IslandPlayer
             SourceInitialized += (s, e) => RegisterMediaKeys();
 
             Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
-            Top = 0;
+            ApplySettings();
             LoadState();
 
             for (int i = 0; i < VisBars; i++)
@@ -110,6 +113,62 @@ namespace IslandPlayer
             };
             r.SetResourceReference(Shape.FillProperty, "Accent");
             return r;
+        }
+
+        // ----- Настройки и тема -----
+
+        private void Settings_Click(object sender, RoutedEventArgs e)
+        {
+            var win = new SettingsWindow(_settings, this) { Owner = this };
+            win.ShowDialog();
+        }
+
+        // Применяем настройки ко всему острову. Вызывается и при каждом изменении в окне настроек.
+        public void ApplySettings()
+        {
+            Left = (SystemParameters.PrimaryScreenWidth - Width) / 2 + _settings.OffsetX;
+            Top = _settings.OffsetY;
+
+            // Масштаб через LayoutTransform, поэтому весь контент масштабируется вместе с островом.
+            Island.LayoutTransform = new ScaleTransform(_settings.IslandScale, _settings.IslandScale);
+            Island.CornerRadius = new CornerRadius(_settings.CornerRadius);
+
+            Color bg = AppSettings.TryColor(_settings.Background, out var parsedBg)
+                ? parsedBg : Color.FromRgb(0x0A, 0x0A, 0x0C);
+            Island.Background = new SolidColorBrush(Color.FromArgb(
+                (byte)(_settings.IslandOpacity * 255), bg.R, bg.G, bg.B));
+
+            Visualizer.Visibility = _settings.ShowVisualizer ? Visibility.Visible : Visibility.Collapsed;
+            CompactBars.Visibility = _settings.ShowVisualizer ? Visibility.Visible : Visibility.Collapsed;
+            CompactCover.Visibility = _settings.ShowCover ? Visibility.Visible : Visibility.Collapsed;
+            BigCover.Visibility = _settings.ShowCover ? Visibility.Visible : Visibility.Collapsed;
+
+            Resources["Accent"] = new SolidColorBrush(AccentFor(CompactCover.Source as BitmapSource));
+        }
+
+        // Акцент: либо из обложки, либо выбранный вручную.
+        private Color AccentFor(BitmapSource cover)
+        {
+            if (_settings.UseCoverAccent && cover != null) return DominantColor(cover);
+            return AppSettings.TryColor(_settings.Accent, out var c) ? c : Color.FromRgb(0x7A, 0xB8, 0xFF);
+        }
+
+        // Очистка очереди из окна настроек.
+        public void ClearQueue()
+        {
+            Stop_Click(null, null);
+            DisposePlayback();
+            _playlist.Clear();
+            _index = -1;
+            _artist = "";
+            TitleText.Text = "Island Player";
+            BigTitle.Text = "Нет трека";
+            ArtistText.Text = "";
+            CompactCover.Source = null;
+            BigCover.Source = null;
+            Progress.Value = 0;
+            PlayPauseBtn.Content = "▶";
+            SaveState();
         }
 
         // ----- Очередь в отдельном окне и сохранение состояния -----
@@ -220,11 +279,20 @@ namespace IslandPlayer
 
         // ----- «Остров» -----
 
-        private void Island_MouseEnter(object sender, MouseEventArgs e) => Expand(true);
+        private void Island_MouseEnter(object sender, MouseEventArgs e)
+        {
+            if (_settings.IslandMode == "hover") Expand(true);
+        }
 
         private void Island_MouseLeave(object sender, MouseEventArgs e)
         {
-            if (!_popTimer.IsEnabled) Expand(false);
+            if (_settings.IslandMode == "hover" && !_popTimer.IsEnabled) Expand(false);
+        }
+
+        // В режиме «По клику» остров раскрывается и сворачивается по клику.
+        private void Island_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_settings.IslandMode == "click") Expand(!_expandedState);
         }
 
         // Колёсико над островом меняет громкость.
@@ -236,7 +304,8 @@ namespace IslandPlayer
 
         private void Expand(bool on)
         {
-            var duration = TimeSpan.FromMilliseconds(280);
+            _expandedState = on;
+            var duration = TimeSpan.FromMilliseconds(_settings.AnimationMs);
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
             Island.BeginAnimation(WidthProperty,
@@ -251,6 +320,7 @@ namespace IslandPlayer
 
         private void PopIsland()
         {
+            _popTimer.Interval = TimeSpan.FromSeconds(_settings.AutoCollapseSec);
             Expand(true);
             _popTimer.Stop();
             _popTimer.Start();
@@ -430,8 +500,7 @@ namespace IslandPlayer
             CompactCover.Source = cover;
             BigCover.Source = cover;
 
-            var accent = cover != null ? DominantColor(cover) : Color.FromRgb(0x7A, 0xB8, 0xFF);
-            Resources["Accent"] = new SolidColorBrush(accent);
+            Resources["Accent"] = new SolidColorBrush(AccentFor(cover));
         }
 
         private void UpdateCounter()
